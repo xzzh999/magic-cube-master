@@ -2664,21 +2664,57 @@ function escapeHtml(str) {
 }
 
 /* ==========================================================================
-   13. 离线缓存注册（Service Worker + PWA）与启动入口
+   13. 离线缓存注册（Service Worker + PWA 联网自动更新）与启动入口
    ========================================================================== */
 function registerOfflineServiceWorker() {
+    let swRegistration = null;
+    let lastUpdateCheckAt = 0;
+    let refreshingForUpdate = false;
+    const hadController = Boolean('serviceWorker' in navigator && navigator.serviceWorker.controller);
+
     const updateNetworkPill = () => {
         const pill = document.getElementById('autosave-pill');
         if (!pill) return;
         pill.textContent = getDefaultStatusPillText();
     };
+
+    const triggerUpdateCheck = (force = false) => {
+        if (!swRegistration || navigator.onLine === false) return;
+        const now = Date.now();
+        if (!force && now - lastUpdateCheckAt < 15000) return;
+        lastUpdateCheckAt = now;
+        swRegistration.update().catch(() => {});
+    };
+
+    const applyUpdateReload = () => {
+        if (refreshingForUpdate || !hadController || navigator.onLine === false) return;
+        refreshingForUpdate = true;
+        saveAppState('🔄 更新中');
+        showToast('🔄 检测到新版本，正在自动更新...');
+        const doReload = () => window.location.reload();
+        if (isAnimating) {
+            setTimeout(doReload, 650);
+        } else {
+            setTimeout(doReload, 350);
+        }
+    };
+
     window.addEventListener('online', () => {
         updateNetworkPill();
-        showToast('🌐 网络已恢复');
+        showToast('🌐 网络已恢复，正在检查最新版本...');
+        triggerUpdateCheck(true);
     });
     window.addEventListener('offline', () => {
         updateNetworkPill();
         showToast('✈️ 当前已断网，正在离线运行（所有功能均可正常使用）');
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            triggerUpdateCheck(false);
+        }
+    });
+    window.addEventListener('pageshow', e => {
+        if (e.persisted) triggerUpdateCheck(true);
     });
     updateNetworkPill();
 
@@ -2689,20 +2725,47 @@ function registerOfflineServiceWorker() {
         window.location.hostname === '127.0.0.1';
     if (!isSecure) return;
 
+    // 当新的 Service Worker 接管页面时，自动无缝刷新到最新版本（首次安装不刷新）
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        applyUpdateReload();
+    });
+
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js', { scope: './' })
+        navigator.serviceWorker.register('./sw.js', {
+            scope: './',
+            updateViaCache: 'none'
+        })
             .then(reg => {
-                if (reg.installing) {
-                    const worker = reg.installing;
-                    worker.addEventListener('statechange', () => {
-                        if (worker.state === 'activated') {
-                            flashAutosavePill('📦 离线就绪');
-                            showToast('📦 已完成全量离线缓存，断网也能正常使用！');
+                swRegistration = reg;
+
+                // 若已有等待中的新版本，立即激活
+                if (reg.waiting) {
+                    reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                }
+
+                reg.addEventListener('updatefound', () => {
+                    const newWorker = reg.installing;
+                    if (!newWorker) return;
+                    newWorker.addEventListener('statechange', () => {
+                        if (newWorker.state === 'installed') {
+                            if (navigator.serviceWorker.controller) {
+                                // 已有旧版本，通知新版本立即接管并触发 controllerchange 自动刷新
+                                newWorker.postMessage({ type: 'SKIP_WAITING' });
+                            } else {
+                                flashAutosavePill('📦 离线就绪');
+                                showToast('📦 已完成全量离线缓存，断网也能正常使用！');
+                            }
                         }
                     });
-                } else if (reg.active) {
+                });
+
+                if (reg.active && !reg.installing && !reg.waiting) {
                     flashAutosavePill(navigator.onLine ? '📦 离线就绪' : '✈️ 离线运行');
                 }
+
+                // 联网状态下立即主动检查一次更新，并每 10 分钟静默检查一次
+                triggerUpdateCheck(true);
+                setInterval(() => triggerUpdateCheck(false), 10 * 60 * 1000);
             })
             .catch(err => {
                 console.warn('Service Worker 注册失败:', err);

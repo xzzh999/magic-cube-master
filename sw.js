@@ -1,9 +1,10 @@
 /* ==========================================================================
-   3D 魔方小助手 · Service Worker 全量离线缓存
+   3D 魔方小助手 · Service Worker 全量离线缓存 + 联网自动热更新
    支持 GitHub Pages 子路径部署与 iPadOS Safari 离线/主屏幕运行
    ========================================================================== */
 
-const CACHE_NAME = 'magic-cube-offline-v3';
+const APP_VERSION = 'v4';
+const CACHE_NAME = `magic-cube-offline-${APP_VERSION}`;
 
 const CORE_ASSETS = [
     './',
@@ -21,7 +22,18 @@ const CORE_ASSETS = [
 self.addEventListener('install', event => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(CORE_ASSETS))
+            .then(async cache => {
+                // 使用 cache: 'reload' 绕过浏览器/CDN旧HTTP缓存，确保拿到真正的最新版本
+                await Promise.all(
+                    CORE_ASSETS.map(async url => {
+                        const req = new Request(url, { cache: 'reload' });
+                        const res = await fetch(req);
+                        if (res && res.ok) {
+                            await cache.put(url, res);
+                        }
+                    })
+                );
+            })
             .then(() => self.skipWaiting())
     );
 });
@@ -38,11 +50,17 @@ self.addEventListener('activate', event => {
     );
 });
 
+self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+        self.skipWaiting();
+    }
+});
+
 // 带超时的网络请求，避免弱网/假连 Wi-Fi 长时间卡顿
-function fetchWithTimeout(request, timeoutMs = 2500) {
+function fetchWithTimeout(input, init, timeoutMs = 3000) {
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('Network timeout')), timeoutMs);
-        fetch(request)
+        fetch(input, init)
             .then(response => {
                 clearTimeout(timer);
                 resolve(response);
@@ -70,7 +88,7 @@ self.addEventListener('fetch', event => {
                 return fetch(req).then(res => {
                     if (res && res.ok) {
                         const copy = res.clone();
-                        caches.open(CACHE_NAME).then(cache => cache.put(req, copy));
+                        caches.open(CACHE_NAME).then(cache => cache.put(url.pathname, copy));
                     }
                     return res;
                 });
@@ -80,9 +98,9 @@ self.addEventListener('fetch', event => {
     }
 
     // 页面导航与主代码（index.html / app.js / styles.css / manifest）：
-    // 在线优先获取最新并刷新缓存；离线或弱网超时立即走本地缓存
+    // 在线时绕过 HTTP 旧缓存拉取最新并刷新离线缓存；离线或弱网超时立即走本地缓存
     event.respondWith(
-        fetchWithTimeout(req, 2500)
+        fetchWithTimeout(req.url, { cache: 'no-cache' }, 3000)
             .then(res => {
                 if (res && res.ok) {
                     const copy = res.clone();
