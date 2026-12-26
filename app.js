@@ -1480,8 +1480,10 @@ function renderManualButtons() {
             stopPlay();
             const speed = parseInt(document.getElementById('speed-slider').value, 10);
             animateMove3D(m, Math.min(speed, 320), () => {
-                moveHistory.push(m);
+                moveHistory = [];
+                clearSolutionUI(false);
                 updateGuideFrameForFace(null);
+                updateKidCoachBar();
                 saveAppState();
             });
         };
@@ -2029,6 +2031,19 @@ function diagnoseCubeState(state) {
     return { errors, badStickers };
 }
 
+function verifyAndTrimSolution(startState, moves) {
+    const sim = cloneState(startState);
+    const trimmed = [];
+    for (const m of moves) {
+        applySingleMoveToState(sim, m);
+        trimmed.push(m);
+        if (isStateSolved(sim)) {
+            return { moves: trimmed, solved: true };
+        }
+    }
+    return { moves: trimmed, solved: isStateSolved(sim) };
+}
+
 function calculateSolution() {
     stopPlay();
     clearErrorHighlights(false);
@@ -2053,20 +2068,8 @@ function calculateSolution() {
     }
 
     savedInitialState = cloneState(cubeState);
-
-    // 若有打乱/手动历史，直接化简逆序
-    if (moveHistory.length > 0) {
-        const inverted = [...moveHistory].reverse().map(invertMove);
-        solutionMoves = simplifyMoves(inverted);
-        solutionIndex = 0;
-        focusedFace = null;
-        resetCameraView('iso');
-        renderSolutionUI();
-        saveAppState('💾 已存复原配色');
-        showToast(`✨ 算好啦！只要 ${solutionMoves.length} 步就能复原（已自动保存当前颜色）`);
-        announceCurrentStep(true);
-        return;
-    }
+    // 清空历史记录，统一用真实 Kociemba 求解当前魔方状态，避免重复计算或冗余打乱导致中途提前复原
+    moveHistory = [];
 
     if (typeof Cube === 'undefined' || typeof Cube.fromString !== 'function') {
         showToast('⚠️ 求解引擎加载失败，请刷新页面重试');
@@ -2098,7 +2101,9 @@ function calculateSolution() {
                 showToast('🎉 魔方已经复原啦！');
                 return;
             }
-            solutionMoves = solStr.trim().split(/\s+/);
+            const rawMoves = solStr.trim().split(/\s+/);
+            const verified = verifyAndTrimSolution(cubeState, rawMoves);
+            solutionMoves = verified.moves;
             solutionIndex = 0;
             focusedFace = null;
             resetCameraView('iso');
@@ -2371,9 +2376,12 @@ function stepNext() {
     announceCurrentStep(false);
     animateMove3D(move, speed, () => {
         solutionIndex++;
+        if (isStateSolved(cubeState) && solutionIndex < solutionMoves.length) {
+            solutionMoves = solutionMoves.slice(0, solutionIndex);
+        }
         renderSolutionUI();
         saveAppState();
-        if (solutionIndex >= solutionMoves.length) {
+        if (solutionIndex >= solutionMoves.length || isStateSolved(cubeState)) {
             onSolveCompleted();
         }
     });
@@ -2425,9 +2433,12 @@ function playNextLoop() {
     const move = solutionMoves[solutionIndex];
     animateMove3D(move, speed, () => {
         solutionIndex++;
+        if (isStateSolved(cubeState) && solutionIndex < solutionMoves.length) {
+            solutionMoves = solutionMoves.slice(0, solutionIndex);
+        }
         renderSolutionUI();
         saveAppState();
-        if (solutionIndex >= solutionMoves.length) {
+        if (solutionIndex >= solutionMoves.length || isStateSolved(cubeState)) {
             stopPlay();
             onSolveCompleted();
             return;

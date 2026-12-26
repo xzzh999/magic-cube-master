@@ -3,7 +3,7 @@
    支持 GitHub Pages 子路径部署与 iPadOS Safari 离线/主屏幕运行
    ========================================================================== */
 
-const APP_VERSION = 'v4';
+const APP_VERSION = 'v5';
 const CACHE_NAME = `magic-cube-offline-${APP_VERSION}`;
 
 const CORE_ASSETS = [
