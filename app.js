@@ -190,6 +190,7 @@ function cloneCatalog(cat) {
 const STORAGE_KEY_V2 = 'magic_cube_assistant_v2';
 const LEGACY_STORAGE_KEY = 'macaron_rubik_cube_state_v1';
 const GUIDE_SEEN_KEY = 'magic_cube_kid_guide_seen_v1';
+const CAM_DIST_STORAGE_KEY = 'magic_cube_cam_dist_v1';
 
 let activeThemeId = 'macaron';
 let colorCatalog = buildDefaultColorCatalog('macaron');
@@ -262,6 +263,7 @@ function saveAppState(labelText) {
             paletteKeys,
             selectedColor,
             voiceEnabled,
+            savedCamDist,
             animSpeed: slider ? parseInt(slider.value, 10) : 600,
             cubeState,
             solutionMoves,
@@ -309,6 +311,16 @@ function recordColorSnapshot(label, isPreSolve = false) {
 
 function loadSavedAppState() {
     try {
+        const rawCam = localStorage.getItem(CAM_DIST_STORAGE_KEY);
+        if (rawCam !== null) {
+            const parsedCam = parseFloat(rawCam);
+            if (Number.isFinite(parsedCam)) {
+                savedCamDist = clampCamDist(parsedCam);
+            }
+        }
+    } catch (e) { /* ignore */ }
+
+    try {
         const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
         if (rawV2) {
             const p = JSON.parse(rawV2);
@@ -332,6 +344,9 @@ function loadSavedAppState() {
             if (p.activeThemeId) activeThemeId = p.activeThemeId;
             if (p.selectedColor && colorCatalog[p.selectedColor]) selectedColor = p.selectedColor;
             if (typeof p.voiceEnabled === 'boolean') voiceEnabled = p.voiceEnabled;
+            if (typeof p.savedCamDist === 'number' && Number.isFinite(p.savedCamDist)) {
+                savedCamDist = clampCamDist(p.savedCamDist);
+            }
             if (typeof p.animSpeed === 'number') {
                 const slider = document.getElementById('speed-slider');
                 if (slider) slider.value = String(Math.max(150, Math.min(1400, p.animSpeed)));
@@ -639,10 +654,40 @@ let cubies = [];
 let stickerMeshes = [];
 let targetCamRot = { x: 0.58, y: 0.68 };
 let currentCamRot = { x: 0.58, y: 0.68 };
+const MIN_CAM_DIST = 4.4;
+const MAX_CAM_DIST = 12.5;
 let camDist = 7.4;
+let savedCamDist = null;
+let wheelSaveTimer = null;
+
+function clampCamDist(dist) {
+    return Math.max(MIN_CAM_DIST, Math.min(MAX_CAM_DIST, dist));
+}
 
 function getDefaultCamDist() {
     return window.innerWidth <= 1023 ? 8.4 : 7.4;
+}
+
+function getPreferredCamDist() {
+    return typeof savedCamDist === 'number' && Number.isFinite(savedCamDist)
+        ? clampCamDist(savedCamDist)
+        : getDefaultCamDist();
+}
+
+function rememberCamDist(dist, immediate = false) {
+    savedCamDist = Number(clampCamDist(dist).toFixed(3));
+    try {
+        localStorage.setItem(CAM_DIST_STORAGE_KEY, String(savedCamDist));
+    } catch (e) { /* ignore */ }
+    if (immediate) {
+        clearTimeout(wheelSaveTimer);
+        saveAppState('💾 已记住缩放');
+    } else {
+        clearTimeout(wheelSaveTimer);
+        wheelSaveTimer = setTimeout(() => {
+            saveAppState('💾 已记住缩放');
+        }, 250);
+    }
 }
 
 // iPad 多点触控指针状态
@@ -662,7 +707,7 @@ function initThree() {
     scene = new THREE.Scene();
 
     camera = new THREE.PerspectiveCamera(40, container.clientWidth / Math.max(container.clientHeight, 1), 0.1, 100);
-    camDist = getDefaultCamDist();
+    camDist = getPreferredCamDist();
     updateCameraPosition();
 
     renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -696,6 +741,12 @@ function initThree() {
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerUp);
     dom.addEventListener('wheel', onWheel, { passive: false });
+    // 阻止 iPadOS Safari 原生双指手势与双指 touchmove 劫持缩放，保证双指稳定缩放 3D 魔方
+    dom.addEventListener('touchmove', e => {
+        if (e.touches && e.touches.length >= 2) e.preventDefault();
+    }, { passive: false });
+    dom.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+    dom.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
     window.addEventListener('resize', onResize);
 
     // 监听容器尺寸变化（iPad 横竖屏旋转时立即重绘）
@@ -954,7 +1005,7 @@ function resetCameraView(type) {
         D: { x: -1.54, y: 0 }
     };
     targetCamRot = { ...(views[type] || views.iso) };
-    camDist = getDefaultCamDist();
+    camDist = getPreferredCamDist();
 
     document.querySelectorAll('.view-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.view === type);
@@ -992,7 +1043,8 @@ function onPointerMove(e) {
         const curDist = getTwoPointerDistance();
         if (pinchStartDist > 10 && curDist > 10) {
             const ratio = pinchStartDist / curDist;
-            camDist = Math.max(4.4, Math.min(12.5, pinchStartCamDist * ratio));
+            camDist = clampCamDist(pinchStartCamDist * ratio);
+            rememberCamDist(camDist, false);
         }
         return;
     }
@@ -1008,7 +1060,12 @@ function onPointerMove(e) {
 
 function onPointerUp(e) {
     if (!activePointers.has(e.pointerId)) return;
+    const wasPinching = activePointers.size >= 2 || didPinch;
     activePointers.delete(e.pointerId);
+
+    if (wasPinching && activePointers.size < 2) {
+        rememberCamDist(camDist, true);
+    }
 
     if (e.pointerId === primaryPointerId && !didPinch) {
         const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
@@ -1038,7 +1095,8 @@ function onPointerUp(e) {
 
 function onWheel(e) {
     e.preventDefault();
-    camDist = Math.max(4.4, Math.min(12.5, camDist + e.deltaY * 0.005));
+    camDist = clampCamDist(camDist + e.deltaY * 0.005);
+    rememberCamDist(camDist, false);
 }
 
 function onResize() {
