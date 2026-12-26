@@ -1,0 +1,26 @@
+{
+  "name": "3D 魔方定位与最简复原助手",
+  "short_name": "3D魔方助手",
+  "description": "支持 iPad 触控、6 岁儿童引导、自动保存配色与可扩展颜色的离线 3D 魔方复原助手",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070d1a",
+  "theme_color": "#0b1120",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "./icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

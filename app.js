@@ -242,13 +242,20 @@ function stateFingerprint(state) {
     return FACE_ORDER.map(f => state[f].join(',')).join('|');
 }
 
+function getDefaultStatusPillText() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return '✈️ 离线运行';
+    }
+    return '💾 已保存';
+}
+
 function flashAutosavePill(text = '💾 已保存') {
     const pill = document.getElementById('autosave-pill');
     if (!pill) return;
     pill.textContent = text;
     clearTimeout(pill._t);
     pill._t = setTimeout(() => {
-        pill.textContent = '💾 已保存';
+        pill.textContent = getDefaultStatusPillText();
     }, 2400);
 }
 
@@ -2657,9 +2664,54 @@ function escapeHtml(str) {
 }
 
 /* ==========================================================================
-   13. 启动入口
+   13. 离线缓存注册（Service Worker + PWA）与启动入口
    ========================================================================== */
+function registerOfflineServiceWorker() {
+    const updateNetworkPill = () => {
+        const pill = document.getElementById('autosave-pill');
+        if (!pill) return;
+        pill.textContent = getDefaultStatusPillText();
+    };
+    window.addEventListener('online', () => {
+        updateNetworkPill();
+        showToast('🌐 网络已恢复');
+    });
+    window.addEventListener('offline', () => {
+        updateNetworkPill();
+        showToast('✈️ 当前已断网，正在离线运行（所有功能均可正常使用）');
+    });
+    updateNetworkPill();
+
+    if (!('serviceWorker' in navigator)) return;
+    // 仅在 https 或 localhost 环境下注册 Service Worker
+    const isSecure = window.location.protocol === 'https:' ||
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1';
+    if (!isSecure) return;
+
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' })
+            .then(reg => {
+                if (reg.installing) {
+                    const worker = reg.installing;
+                    worker.addEventListener('statechange', () => {
+                        if (worker.state === 'activated') {
+                            flashAutosavePill('📦 离线就绪');
+                            showToast('📦 已完成全量离线缓存，断网也能正常使用！');
+                        }
+                    });
+                } else if (reg.active) {
+                    flashAutosavePill(navigator.onLine ? '📦 离线就绪' : '✈️ 离线运行');
+                }
+            })
+            .catch(err => {
+                console.warn('Service Worker 注册失败:', err);
+            });
+    });
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+    registerOfflineServiceWorker();
     const restored = loadSavedAppState();
 
     const slider = document.getElementById('speed-slider');
