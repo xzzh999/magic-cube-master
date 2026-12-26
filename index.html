@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="3D魔方小助手">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="theme-color" content="#0b1120">
+    <title>3D 魔方定位与最简复原助手 · 儿童友好 iPad 版</title>
+    <link rel="stylesheet" href="./styles.css">
+    <!-- 本地静态库：保证在 GitHub Pages 与 iPad 上快速稳定离线可用 -->
+    <script src="./vendor/three.min.js"></script>
+    <script src="./vendor/cube.min.js"></script>
+    <script src="./vendor/solve.min.js"></script>
+</head>
+<body>
+    <!-- 顶部导航栏 -->
+    <header class="app-header">
+        <div class="header-brand">
+            <div class="brand-logo" id="brand-logo" aria-hidden="true">
+                <div class="brand-grid">
+                    <span id="logo-c0"></span>
+                    <span id="logo-c1"></span>
+                    <span id="logo-c2"></span>
+                    <span id="logo-c3"></span>
+                </div>
+            </div>
+            <div class="brand-text">
+                <h1>3D 魔方小助手</h1>
+                <p id="header-subtitle">马卡龙粉彩 · 顶白 / 前蓝 / 右橙 / 左粉 / 后黄 / 底绿</p>
+            </div>
+        </div>
+
+        <!-- 6岁儿童 3 步进度指示条 -->
+        <nav class="kid-journey" aria-label="三步复原引导">
+            <button type="button" class="journey-step active" id="journey-1" onclick="focusJourneyStep(1)">
+                <span class="journey-num">1</span>
+                <span>涂颜色</span>
+            </button>
+            <span class="journey-arrow">›</span>
+            <button type="button" class="journey-step" id="journey-2" onclick="focusJourneyStep(2)">
+                <span class="journey-num">2</span>
+                <span>算步骤</span>
+            </button>
+            <span class="journey-arrow">›</span>
+            <button type="button" class="journey-step" id="journey-3" onclick="focusJourneyStep(3)">
+                <span class="journey-num">3</span>
+                <span>跟着转</span>
+            </button>
+        </nav>
+
+        <div class="header-actions">
+            <button type="button" id="btn-voice-toggle" class="header-btn" onclick="toggleVoice()" title="开关语音朗读与音效">
+                <span id="voice-icon">🔊</span>
+                <span class="btn-label">语音开</span>
+            </button>
+            <button type="button" id="btn-guide-open" class="header-btn header-btn-warm" onclick="openGuideModal(0)" title="查看6岁小朋友操作引导">
+                <span>🎈</span>
+                <span class="btn-label">怎么玩</span>
+            </button>
+            <button type="button" id="btn-mode-toggle" class="header-btn header-btn-mode" onclick="toggleEditMode()" title="切换旋转观察或点击魔方涂色">
+                <span id="mode-dot" class="mode-dot mode-view"></span>
+                <span id="mode-text">观察模式</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 主体内容区：桌面 / iPad横屏 左右分栏；iPad竖屏 / 手机 上下分栏 -->
+    <main class="app-main">
+        <!-- 左侧 / 上方：3D 魔方视口 + 播放引导栏 -->
+        <section class="viewport-section">
+            <div id="canvas-container" class="canvas-container" role="region" aria-label="3D魔方交互画布">
+                <!-- 庆祝彩带画布 -->
+                <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+                <!-- 左上角：视角切换工具条（iPad可折叠） -->
+                <div class="camera-hud" id="camera-hud">
+                    <button type="button" class="hud-collapse-btn" id="btn-hud-toggle" onclick="toggleCameraHud()" aria-expanded="true">
+                        <span>🎥 视角</span>
+                        <span id="hud-toggle-arrow">▾</span>
+                    </button>
+                    <div class="camera-hud-body" id="camera-hud-body">
+                        <div class="view-row">
+                            <span class="view-group-tag">立体看</span>
+                            <button type="button" onclick="resetCameraView('iso')" class="view-btn active" data-view="iso">默认斜视</button>
+                            <button type="button" onclick="resetCameraView('iso-left')" class="view-btn" data-view="iso-left">左前</button>
+                            <button type="button" onclick="resetCameraView('iso-right')" class="view-btn" data-view="iso-right">右前</button>
+                            <button type="button" onclick="resetCameraView('iso-back')" class="view-btn" data-view="iso-back">后侧</button>
+                        </div>
+                        <div class="view-row">
+                            <span class="view-group-tag">正对一面</span>
+                            <button type="button" onclick="resetCameraView('U')" class="view-btn view-btn-face" data-view="U">U 顶</button>
+                            <button type="button" onclick="resetCameraView('F')" class="view-btn view-btn-face" data-view="F">F 前</button>
+                            <button type="button" onclick="resetCameraView('R')" class="view-btn view-btn-face" data-view="R">R 右</button>
+                            <button type="button" onclick="resetCameraView('B')" class="view-btn view-btn-face" data-view="B">B 后</button>
+                            <button type="button" onclick="resetCameraView('L')" class="view-btn view-btn-face" data-view="L">L 左</button>
+                            <button type="button" onclick="resetCameraView('D')" class="view-btn view-btn-face" data-view="D">D 底</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右上角：实时 6 面中心基准参考 + 自动保存标识 -->
+                <div class="center-ref-hud">
+                    <div class="center-ref-title">
+                        <span>🧭 魔方摆法参考</span>
+                        <span id="autosave-pill" class="autosave-pill" title="已自动保存当前颜色">💾 已保存</span>
+                    </div>
+                    <div id="floating-center-ref" class="floating-center-grid">
+                        <!-- JS 动态填充 -->
+                    </div>
+                </div>
+
+                <!-- 当前转动大字幕提示 -->
+                <div id="action-banner" class="action-banner" aria-live="polite">
+                    <span id="action-banner-code" class="action-code">R ↻</span>
+                    <span id="action-banner-desc">右边往上推 1 格</span>
+                </div>
+
+                <!-- 底部：6岁儿童可视化大卡片提示栏 -->
+                <div id="kid-coach-bar" class="kid-coach-bar">
+                    <div class="coach-icon" id="coach-icon">🧩</div>
+                    <div class="coach-content">
+                        <div class="coach-title" id="coach-title">第一步：把你手里的魔方涂到屏幕上</div>
+                        <div class="coach-sub" id="coach-sub">手指拖动可以转动魔方，两根手指可以放大缩小哦！</div>
+                    </div>
+                    <button type="button" id="btn-coach-action" class="coach-action-btn hidden" onclick="handleCoachAction()">
+                        🔁 重播本步
+                    </button>
+                </div>
+            </div>
+
+            <!-- 底部：复原步骤进度与动画播放控制栏 -->
+            <div class="playback-bar">
+                <div class="progress-header">
+                    <div class="progress-left">
+                        <span class="progress-title">复原步骤引导</span>
+                        <span id="step-counter" class="step-badge">0 / 0 步</span>
+                        <span class="symbol-legend">↻ 顺时针　↺ 逆时针　↻↻ 半圈</span>
+                    </div>
+                    <div id="current-step-desc" class="current-step-desc">点右侧「✨ 一键计算复原步骤」开始</div>
+                </div>
+
+                <div class="progress-track">
+                    <div id="progress-bar" class="progress-fill"></div>
+                </div>
+
+                <!-- 可点击的公式步骤列表 -->
+                <div id="moves-list" class="moves-list">
+                    <span class="moves-empty">涂好魔方颜色后，点击「✨ 一键计算复原步骤」就会出现一步步动画引导哦！</span>
+                </div>
+
+                <!-- 适合 iPad 与小朋友手指的大号播放控制区 -->
+                <div class="playback-controls">
+                    <div class="playback-btns">
+                        <button type="button" onclick="stepReset()" class="ctrl-btn" title="回到复原前初始状态">
+                            <span>⏮</span>
+                            <span class="ctrl-label">回到开头</span>
+                        </button>
+                        <button type="button" onclick="stepPrev()" class="ctrl-btn" title="退回上一步">
+                            <span>◀</span>
+                            <span class="ctrl-label">上一步</span>
+                        </button>
+                        <button type="button" id="btn-play" onclick="togglePlay()" class="ctrl-btn ctrl-btn-primary">
+                            <span id="play-icon">▶</span>
+                            <span id="play-text">播放动画</span>
+                        </button>
+                        <button type="button" id="btn-step-next" onclick="stepNext()" class="ctrl-btn ctrl-btn-next" title="执行下一步">
+                            <span class="ctrl-label">下一步</span>
+                            <span>▶</span>
+                        </button>
+                        <button type="button" id="btn-replay-step" onclick="replayCurrentStep()" class="ctrl-btn" title="再看一遍刚才这一步">
+                            <span>🔁</span>
+                            <span class="ctrl-label">再看一遍</span>
+                        </button>
+                    </div>
+
+                    <div class="speed-control">
+                        <span class="speed-title">速度</span>
+                        <div class="speed-presets">
+                            <button type="button" class="speed-chip" data-speed="950" onclick="setSpeed(950)" title="儿童慢速">🐢</button>
+                            <button type="button" class="speed-chip active" data-speed="600" onclick="setSpeed(600)" title="适中速度">🐇</button>
+                            <button type="button" class="speed-chip" data-speed="250" onclick="setSpeed(250)" title="快速">⚡</button>
+                        </div>
+                        <input id="speed-slider" type="range" min="150" max="1400" step="50" value="600" aria-label="动画速度">
+                        <span id="speed-label" class="speed-val">0.60s</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右侧 / 下方：控制面板 -->
+        <aside class="control-panel" id="control-panel">
+            <!-- 紧凑屏幕快速切换栏（iPad竖屏/手机更顺手） -->
+            <div class="panel-tabs" id="panel-tabs" role="tablist">
+                <button type="button" class="panel-tab active" data-tab="all" onclick="switchPanelTab('all')">全部</button>
+                <button type="button" class="panel-tab" data-tab="paint" onclick="switchPanelTab('paint')">🎨 涂色校准</button>
+                <button type="button" class="panel-tab" data-tab="centers" onclick="switchPanelTab('centers')">🧭 中心与配色</button>
+                <button type="button" class="panel-tab" data-tab="manual" onclick="switchPanelTab('manual')">🕹 手动转动</button>
+            </div>
+
+            <div class="panel-scroll" id="panel-scroll">
+                <!-- 1. 核心求解与自动保存快照 -->
+                <div class="panel-card panel-card-solve" data-section="paint">
+                    <button type="button" id="btn-solve" onclick="calculateSolution()" class="solve-btn">
+                        <span class="solve-sparkle">✨</span>
+                        <span>一键计算复原步骤</span>
+                    </button>
+
+                    <!-- 快捷操作与自动保存恢复 -->
+                    <div class="quick-actions-grid">
+                        <button type="button" id="btn-restore-presolve" onclick="restorePreSolveSnapshot()" class="quick-btn quick-btn-accent" disabled title="恢复上次复原前自动保存的魔方颜色">
+                            <span>💾</span> <span>恢复复原前配色</span>
+                        </button>
+                        <button type="button" onclick="scrambleCube(10)" class="quick-btn" title="随机打乱魔方来练习">
+                            <span>🎲</span> <span>随机打乱</span>
+                        </button>
+                        <button type="button" onclick="resetToSolved()" class="quick-btn" title="按当前6个中心色一键复原">
+                            <span>✅</span> <span>设为已复原</span>
+                        </button>
+                        <button type="button" onclick="loadPhotoPreset()" class="quick-btn" title="恢复初始示例配色">
+                            <span>📷</span> <span>示例配色</span>
+                        </button>
+                    </div>
+
+                    <!-- 自动保存历史快照条 -->
+                    <div id="snapshot-box" class="snapshot-box hidden">
+                        <div class="snapshot-header">
+                            <span>🕒 自动保存的颜色记录</span>
+                            <button type="button" class="text-link-btn" onclick="saveManualSnapshot()">+ 手动存一份</button>
+                        </div>
+                        <div id="snapshot-list" class="snapshot-list"></div>
+                    </div>
+
+                    <!-- 物理合法性详细诊断报告 -->
+                    <div id="diagnostic-panel" class="diagnostic-panel hidden">
+                        <div class="diagnostic-header">
+                            <span>🔍 小检查：有方块涂错了（已在下方标红）</span>
+                            <button type="button" onclick="clearErrorHighlights()" class="diag-clear-btn">清除标红</button>
+                        </div>
+                        <ul id="diagnostic-list" class="diagnostic-list"></ul>
+                    </div>
+                </div>
+
+                <!-- 2. 调色板与更多颜色扩展 -->
+                <div class="panel-card" data-section="paint centers">
+                    <div class="card-header">
+                        <h2>🎨 选颜色涂魔方</h2>
+                        <div class="card-header-actions">
+                            <button type="button" onclick="openColorStudio()" class="mini-btn mini-btn-accent">
+                                🌈 更多颜色
+                            </button>
+                            <button type="button" onclick="setWhiteReferenceFace()" class="mini-btn" title="将顶面 U 9格一键设为顶面基准色/白色">
+                                顶面全白
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 主题快捷切换条 -->
+                    <div class="theme-strip" id="theme-strip">
+                        <!-- JS 动态生成主题按钮 -->
+                    </div>
+
+                    <!-- 调色板大号触控按钮（支持扩展超过6种颜色） -->
+                    <div id="palette-container" class="palette-grid">
+                        <!-- JS 生成 -->
+                    </div>
+                    <p class="panel-tip">👆 先点上面一种颜色，再点下方 2D 格子或 3D 魔方就能涂色；点「🌈 更多颜色」可自由扩展和自定义颜色！</p>
+                </div>
+
+                <!-- 3. 2D 十字展开图 + 逐面涂色引导 -->
+                <div class="panel-card" data-section="paint">
+                    <div class="card-header">
+                        <h2>🗺 2D 展开图实时校准</h2>
+                        <span id="validation-badge" class="status-badge status-ok">✓ 色块数量合法 (各9块)</span>
+                    </div>
+
+                    <!-- 逐面聚焦辅助条（适合6岁小朋友一面一面看） -->
+                    <div class="face-guide-strip" id="face-guide-strip">
+                        <span class="face-guide-label">一面一面涂：</span>
+                        <button type="button" class="face-pill" data-face="U" onclick="focusFaceForPainting('U')">顶 U</button>
+                        <button type="button" class="face-pill" data-face="F" onclick="focusFaceForPainting('F')">前 F</button>
+                        <button type="button" class="face-pill" data-face="R" onclick="focusFaceForPainting('R')">右 R</button>
+                        <button type="button" class="face-pill" data-face="L" onclick="focusFaceForPainting('L')">左 L</button>
+                        <button type="button" class="face-pill" data-face="B" onclick="focusFaceForPainting('B')">后 B</button>
+                        <button type="button" class="face-pill" data-face="D" onclick="focusFaceForPainting('D')">底 D</button>
+                    </div>
+                    <div id="face-paint-hint" class="face-paint-hint hidden"></div>
+
+                    <div id="net-2d" class="net-2d">
+                        <!-- JS 生成 -->
+                    </div>
+
+                    <div id="color-stats" class="color-stats">
+                        <!-- JS 生成 -->
+                    </div>
+                </div>
+
+                <!-- 4. 6 面中心基准色设置 -->
+                <div class="panel-card" data-section="centers">
+                    <div class="card-header">
+                        <h2>🧭 6 面中心基准色</h2>
+                        <span id="center-unique-badge" class="status-badge status-ok">✓ 6 色唯一</span>
+                    </div>
+                    <p class="panel-tip">每个面正中间的方块决定这一面复原后的颜色，点击面名可循环切换，或用下拉框选择任意扩展颜色。</p>
+                    <div id="center-selectors-grid" class="center-grid">
+                        <!-- JS 生成 -->
+                    </div>
+                </div>
+
+                <!-- 5. 手动旋转测试 -->
+                <div class="panel-card" data-section="manual">
+                    <div class="card-header">
+                        <h2>🕹 手动旋转测试</h2>
+                        <span class="card-sub">↻ 顺时针 · ↺ 逆时针</span>
+                    </div>
+                    <div class="manual-moves-grid" id="manual-moves-grid">
+                        <!-- JS 生成 -->
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <!-- 弹窗 1：6 岁儿童图文交互引导 -->
+    <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-slide-title">
+        <div class="modal-card modal-guide">
+            <div class="modal-header">
+                <div class="modal-title-wrap">
+                    <span class="modal-emoji">🎈</span>
+                    <h2 id="guide-slide-title">小朋友魔方小课堂</h2>
+                </div>
+                <button type="button" class="modal-close" onclick="closeGuideModal()" aria-label="关闭引导">✕</button>
+            </div>
+
+            <div class="guide-body" id="guide-body">
+                <div class="guide-visual" id="guide-visual">🧩</div>
+                <h3 class="guide-heading" id="guide-heading">第 1 步：拿好你的小魔方</h3>
+                <p class="guide-text" id="guide-text"></p>
+                <div class="guide-tips" id="guide-tips"></div>
+                <button type="button" class="guide-speak-btn" onclick="speakCurrentGuideSlide()">
+                    🔊 读给我听
+                </button>
+            </div>
+
+            <div class="guide-dots" id="guide-dots"></div>
+
+            <div class="modal-footer guide-footer">
+                <button type="button" id="btn-guide-prev" class="modal-btn modal-btn-ghost" onclick="prevGuideSlide()">◀ 上一页</button>
+                <button type="button" id="btn-guide-next" class="modal-btn modal-btn-primary" onclick="nextGuideSlide()">下一页 ▶</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗 2：扩展颜色与自定义配色工坊 -->
+    <div id="color-studio-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="color-studio-title">
+        <div class="modal-card modal-studio">
+            <div class="modal-header">
+                <div class="modal-title-wrap">
+                    <span class="modal-emoji">🌈</span>
+                    <h2 id="color-studio-title">更多颜色与配色工坊</h2>
+                </div>
+                <button type="button" class="modal-close" onclick="closeColorStudio()" aria-label="关闭配色工坊">✕</button>
+            </div>
+
+            <div class="studio-body">
+                <!-- 区域 A：整套魔方主题预设 -->
+                <section class="studio-section">
+                    <h3>1. 一键切换整套配色主题</h3>
+                    <p class="studio-desc">不同品牌的魔方颜色不一样，选一套最像你手里魔方的颜色吧（不会弄乱已经涂好的位置）：</p>
+                    <div id="studio-themes-grid" class="studio-themes-grid"></div>
+                </section>
+
+                <!-- 区域 B：修改当前调色板中的任意颜色 -->
+                <section class="studio-section">
+                    <h3>2. 调整当前调色板颜色（点色块可改色或移除扩展色）</h3>
+                    <div id="studio-active-colors" class="studio-active-colors"></div>
+                    <div id="studio-edit-box" class="studio-edit-box hidden">
+                        <div class="studio-edit-row">
+                            <span id="studio-editing-label" class="studio-editing-label">正在修改：</span>
+                            <input type="color" id="studio-edit-picker" class="color-picker-input" aria-label="选择自定义颜色">
+                            <input type="text" id="studio-edit-name" class="text-input" maxlength="10" placeholder="颜色名称（如：浅紫）">
+                            <button type="button" class="modal-btn modal-btn-primary mini-save-btn" onclick="applyStudioColorEdit()">保存修改</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 区域 C：从扩展色库一键添加更多颜色到调色板 -->
+                <section class="studio-section">
+                    <h3>3. 扩展色库（点击即可加入调色板）</h3>
+                    <p class="studio-desc">想用紫色、正红、黑色、蒂芙尼青等更多颜色？点一下就加到调色板里！</p>
+                    <div id="studio-library-grid" class="studio-library-grid"></div>
+                </section>
+
+                <!-- 区域 D：自定义任意新颜色 -->
+                <section class="studio-section">
+                    <h3>4. 自己调一个专属新颜色</h3>
+                    <div class="custom-add-row">
+                        <input type="color" id="custom-new-hex" value="#A855F7" class="color-picker-input" aria-label="挑选新颜色">
+                        <input type="text" id="custom-new-name" class="text-input" maxlength="10" placeholder="给颜色起个名字，如：葡萄紫">
+                        <button type="button" class="modal-btn modal-btn-primary" onclick="addCustomColorToPalette()">➕ 加入调色板</button>
+                    </div>
+                </section>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="modal-btn modal-btn-ghost" onclick="resetColorsToDefault()">恢复默认马卡龙</button>
+                <button type="button" class="modal-btn modal-btn-primary" onclick="closeColorStudio()">完成，去涂色 🎨</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全局轻量 Toast 提示 -->
+    <div id="toast-box" class="toast-box hidden" role="status" aria-live="polite">
+        <div id="toast-msg" class="toast-msg"></div>
+    </div>
+
+    <script src="./app.js"></script>
+</body>
+</html>
